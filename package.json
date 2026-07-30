@@ -1,0 +1,37 @@
+{
+  "name": "@jotafierro/superclean",
+  "version": "1.0.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Cleaning caches, logs, and trash in macOS",
+  "main": "dist/cleaner.js",
+  "bin": {
+    "superclean": "dist/cleaner.js"
+  },
+  "files": [
+    "dist/cleaner.js"
+  ],
+  "os": [
+    "darwin"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "npm run build",
+    "start": "node dist/cleaner.js",
+    "test": "npm run build && node --test dist/test/cleaner.test.js"
+  },
+  "keywords": [
+    "macos",
+    "cleanup",
+    "cache",
+    "cli"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+
+# skills installed via `npx autoskills` (regenerated from skills-lock.json, don't commit the content)
+.agents/
+.claude/
+CLAUDE.md
+CLAUDE.local.md
