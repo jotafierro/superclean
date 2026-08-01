@@ -6,6 +6,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-08-01
+
+### Changed
+
+- License is now MIT (was ISC); added a `LICENSE` file and filled in `package.json` `author`.
+- Sharpened the README hook: badges, a one-line "free CleanMyMac replacement" tagline, and a "What problem does it solve?" section.
+
+### Added
+
+- `.github/CONTRIBUTING.md` and `.github/SECURITY.md` (security policy notes that superclean deletes files — report anything that could delete outside declared targets).
+- GitHub Actions workflow that publishes to npm on `v*` tags, gated on a tag/`package.json` version match and a passing test run.
+
 ## [1.0.0] - 2026-07-14
 
 ### Added
@@ -26,5 +38,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `.gitignore` for `node_modules/`, `dist/`, logs, and `.DS_Store`.
 - Test suite (`test/cleaner.test.ts`) using Node's built-in `node:test`, covering config merging/loading, CLI flag parsing, directory/downloads cleanup, and the big-files scan. Core functions are exported and script execution is guarded behind `require.main === module` so the module can be imported by tests without triggering real cleanup.
 
-[Unreleased]: https://github.com/jotafierro/superclean/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/jotafierro/superclean/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/jotafierro/superclean/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/jotafierro/superclean/releases/tag/v1.0.0

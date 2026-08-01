@@ -1,6 +1,6 @@
 {
   "name": "@jotafierro/superclean",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publishConfig": {
     "access": "public"
   },
@@ -27,8 +27,8 @@
     "cache",
     "cli"
   ],
-  "author": "",
-  "license": "ISC",
+  "author": "Jonathan Fierro <connect@jotafierro.me>",
+  "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
     "@types/node": "^26.1.1",

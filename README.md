@@ -1,6 +1,17 @@
 # superclean
 
-macOS cache and junk cleanup, without paying for CleanMyMac or similar app.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![npm](https://img.shields.io/npm/v/@jotafierro/superclean.svg)](https://www.npmjs.com/package/@jotafierro/superclean)
+
+> Free CleanMyMac replacement — reclaim gigabytes of macOS cache and junk from one command.
+
+## What problem does it solve?
+
+macOS quietly hoards gigabytes: app caches that never expire, stale logs, a Trash you forgot,
+Xcode DerivedData, months-old Downloads, and package-manager caches (npm/yarn/Homebrew/Docker).
+Apps like CleanMyMac charge a subscription to sweep them. `superclean` does the same cleanup in
+one command — `--dry-run` first so you see every byte before it's touched, per-file error handling
+so one protected folder never aborts the run.
 
 Cleans by default:
 
