@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/jotafierro/superclean/main/.github/assets/hero.webp" alt="superclean — macOS cache and junk from one command" width="100%">
+</p>
+
 # superclean
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
