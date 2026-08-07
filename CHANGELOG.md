@@ -31,7 +31,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `--dry-run` flag: prints what would be deleted/run without touching anything.
 - Confirmation prompt before a real run (skipped for `--dry-run`); `-y`/`--yes` bypasses it for cron/CI use.
 - Optional config file at `~/.superclean.json` to toggle each cleanup target and set `downloadsMaxAgeDays`.
-- Packaged as a global npm bin (`superclean`) and usable via `npx superclean`.
+- Packaged as a global npm bin (`superclean`) and usable via `npx @jotafierro/superclean`.
 - README documenting install, usage, config, and pointing to `npx npkill` for `node_modules` cleanup (out of scope for this tool).
 - `--big-files [path]` flag: lists files over 100MB (default: `$HOME`), sorted by size, top 30. Read-only, does not delete — the user decides what to remove.
 - `--min-size` and `--limit` flags to adjust the `--big-files` threshold (MB) and result count.

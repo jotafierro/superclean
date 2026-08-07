@@ -53,7 +53,7 @@ npm link      # or: pnpm link --global | yarn link
 superclean --dry-run
 ```
 
-`npm unlink -g superclean` to remove it.
+`npm unlink -g @jotafierro/superclean` to remove it.
 
 ## Usage
 
