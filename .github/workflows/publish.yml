@@ -9,9 +9,11 @@ jobs:
     runs-on: macos-latest   # macOS-only tool; run the test on its real platform
     permissions:
       contents: read
+      id-token: write       # required for --provenance (and for Trusted Publishing later)
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # pinned to SHAs, not tags: this job holds publish rights, and vN is a movable ref
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
@@ -26,6 +28,22 @@ jobs:
           test "$TAG" = "$PKG" || { echo "tag $TAG != package.json $PKG"; exit 1; }
 
       - run: npm test
-      - run: npm publish
+
+      # explicit build because publish runs with --ignore-scripts: `prepare` is what compiles
+      # dist/, and dist/ is gitignored, so skipping scripts on a clean checkout would publish a
+      # package whose bin does not exist (npm does not error on a bin pointing at a missing file)
+      - run: npm run build
+
+      # --ignore-scripts: don't re-run prepare/tsc while NODE_AUTH_TOKEN is in the environment,
+      # so a compromised devDependency can't read the publish token.
+      # --provenance: signed attestation linking the tarball to this repo, tag and workflow run.
+      #
+      # TODO: switch to npm Trusted Publishing to drop the stored token entirely. Requires a
+      # one-time setup on npmjs.com (package -> Settings -> Trusted Publisher -> GitHub Actions,
+      # repo jotafierro/superclean, workflow publish.yml). Once that exists: add a
+      # `npm i -g npm@latest` step (Trusted Publishing needs npm >= 11.5.0; node 22 ships 10.x),
+      # drop the `env:` block below, delete the NPM_TOKEN repo secret, and drop --provenance
+      # (npm sets it automatically for public repos under OIDC).
+      - run: npm publish --provenance --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

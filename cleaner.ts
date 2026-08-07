@@ -171,7 +171,19 @@ function permissionHint(error: any): string {
  * Elimina de forma recursiva el contenido de un directorio sin borrar el directorio raíz.
  */
 export function cleanDirectoryContent(dirPath: string, dryRun: boolean): void {
-  if (!fs.existsSync(dirPath)) return;
+  // lstat, no existsSync: existsSync/readdirSync siguen symlinks, así que un target simlinkeado
+  // (p.ej. ~/Library/Caches movido a otro disco) hacía que se borrara el contenido del destino
+  // dejando el link intacto y reportando "Limpiado con éxito".
+  let stats: fs.Stats;
+  try {
+    stats = fs.lstatSync(dirPath);
+  } catch {
+    return; // no existe: no-op
+  }
+  if (!stats.isDirectory()) {
+    console.warn(`⚠️ ${dirPath} no es un directorio real (¿symlink?), se omite.`);
+    return;
+  }
 
   try {
     const files = fs.readdirSync(dirPath);
@@ -215,8 +227,12 @@ export function cleanOldDownloads(downloadsPath: string, maxAgeDays: number, dry
     for (const file of files) {
       const filePath = path.join(downloadsPath, file);
       try {
-        const stats = fs.statSync(filePath);
-        if (now - stats.mtimeMs > maxAgeMs) {
+        // lstat: un symlink debe juzgarse por su propia edad, no por la del destino.
+        // ctime además de mtime: wget/curl -R/unzip/cp -p ponen el mtime del servidor, así que un
+        // tarball de 2021 descargado hoy se borraría el mismo día. ctime no se puede fijar hacia
+        // atrás (birthtime sí: APFS lo arrastra con utimes), así que es el que marca "llegó recién".
+        const stats = fs.lstatSync(filePath);
+        if (now - Math.max(stats.mtimeMs, stats.ctimeMs) > maxAgeMs) {
           if (dryRun) {
             console.log(`  [dry-run] borraría: ${filePath}`);
           } else {
@@ -282,8 +298,18 @@ export async function confirm(promptText: string): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
-  if (!HOME) {
-    console.error('No se pudo determinar la ruta Home del usuario.');
+  // Los targets de macOS no existen fuera de macOS, pero ~/Downloads y `docker system prune`
+  // sí, así que sin este guard el flujo destructivo corre igual en Linux.
+  if (process.platform !== 'darwin') {
+    console.error(`superclean es solo para macOS (detectado: ${process.platform}).`);
+    process.exit(1);
+  }
+
+  // Un HOME roto vuelve los targets rutas del sistema: con HOME=/ esto limpiaría /Library/Caches.
+  // ponytail: dirname !== '/' basta para bloquear /, /tmp y /Users, y resolve() mata `/Users/../etc`.
+  // No valida que el home sea el del uid actual; si aparece el caso, comparar contra os.userInfo().
+  if (!HOME || HOME !== path.resolve(HOME) || path.dirname(HOME) === '/' || !fs.existsSync(HOME)) {
+    console.error(`Ruta Home inválida (${HOME || 'sin definir'}): superclean no puede continuar.`);
     process.exit(1);
   }
 

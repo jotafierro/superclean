@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-08-07
+
 ### Security
 
 - `--big-files [path]` no longer goes through a shell. The path was interpolated into a
@@ -16,8 +18,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of `0`, `-1`, or `null` made every file in `~/Downloads` count as old and be deleted
   permanently; the string `"false"` is truthy in JavaScript, so writing `{"dockerPruneAll": "false"}`
   to *disable* the flag enabled `docker system prune -a --volumes -f` instead.
+- A symlinked target directory is now skipped instead of followed. `existsSync`/`readdirSync`
+  resolve symlinks, so relocating `~/Library/Caches` (or `~/Downloads`, `~/.Trash`) to another
+  volume via a symlink meant the link target's contents were deleted while the link itself
+  survived — and the run reported "Limpiado con éxito".
+- Refuses to run on non-macOS platforms, and requires a plausible `HOME`. The macOS-only paths
+  no-op elsewhere, but `~/Downloads` pruning and `docker system prune` do not; and `HOME=/`
+  resolved the targets to `/Library/Caches` and `/Library/Logs`.
+- Publish workflow: `--provenance` for a signed link between the tarball and the tagged build,
+  `--ignore-scripts` so `prepare`/`tsc` can't run while the npm token is in the environment, and
+  actions pinned to commit SHAs instead of movable `v4` tags.
 
 ### Fixed
+
+- Old `~/Downloads` files are aged by `max(mtime, ctime)` instead of `mtime` alone. `wget`,
+  `curl -R`, `unzip` and `cp -p` all set the local mtime from the source, so a 2021 tarball
+  downloaded today looked 4 years old and was deleted the same day. (`birthtime` is not usable
+  here: on APFS `utimes` drags it backwards too.) Symlinks are aged by the link, not the target.
 
 - `--dry-run` no longer reports deletions it did not perform ("Se eliminaron N archivos",
   "Limpiado con éxito"). Nothing was ever deleted; only the wording was wrong.
@@ -32,6 +49,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `--big-files` prunes `node_modules` and `.git` instead of walking and discarding them, and stats
   matches in-process instead of spawning `stat` per file. Measured ~11x faster on a 180k-inode tree.
+- Declared `engines.node: ">=18"` (the bin needs `readline/promises`, Node 17+), and filled in
+  `repository`, `bugs` and `homepage` so the npm page links back to the source.
 
 ## [1.0.1] - 2026-08-01
 

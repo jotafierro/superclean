@@ -179,32 +179,67 @@ test('cleanDirectoryContent: one file that cannot be deleted does not abort the 
   });
 });
 
-test('cleanOldDownloads: deletes only files older than maxAgeDays', () => {
+test('cleanDirectoryContent: a symlinked root is skipped, not followed', () => {
   withTmpDir((dir) => {
-    const oldFile = path.join(dir, 'old.zip');
-    const newFile = path.join(dir, 'new.zip');
-    fs.writeFileSync(oldFile, 'x');
-    fs.writeFileSync(newFile, 'x');
+    const real = path.join(dir, 'real-documents');
+    fs.mkdirSync(real);
+    fs.writeFileSync(path.join(real, 'thesis.txt'), 'x');
+    const link = path.join(dir, 'caches-link');
+    fs.symlinkSync(real, link);
 
+    captureWarnings(() => captureLogs(() => cleanDirectoryContent(link, false)));
+
+    assert.deepEqual(fs.readdirSync(real), ['thesis.txt'], 'el destino del symlink no debe tocarse');
+  });
+});
+
+test('cleanOldDownloads: keeps a file that arrived recently even if its mtime is old', () => {
+  withTmpDir((dir) => {
+    // wget/curl -R/unzip/cp -p ponen el mtime del servidor: un tarball viejo bajado hoy
+    const justDownloaded = path.join(dir, 'release-2021.tar.gz');
+    fs.writeFileSync(justDownloaded, 'x');
     const fortyDaysAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
-    fs.utimesSync(oldFile, fortyDaysAgo, fortyDaysAgo);
+    fs.utimesSync(justDownloaded, fortyDaysAgo, fortyDaysAgo);
 
-    cleanOldDownloads(dir, 30, false);
+    captureLogs(() => cleanOldDownloads(dir, 30, false));
+
+    assert.deepEqual(fs.readdirSync(dir), ['release-2021.tar.gz']);
+  });
+});
+
+// ctime cannot be set backwards, so a genuinely old file (old mtime AND old ctime) can only be
+// simulated by mocking lstatSync — utimesSync alone bumps ctime to now, which is the whole point
+// of reading ctime: it is what tells a stale mtime from a file that actually arrived long ago.
+function mockAgedStat(t: any, agedSuffix: string, ageDays: number): void {
+  const agedMs = Date.now() - ageDays * 24 * 60 * 60 * 1000;
+  t.mock.method(fs, 'lstatSync', (target: string) =>
+    (target.endsWith(agedSuffix)
+      ? { mtimeMs: agedMs, ctimeMs: agedMs }
+      : { mtimeMs: Date.now(), ctimeMs: Date.now() }) as any
+  );
+}
+
+test('cleanOldDownloads: deletes only files older than maxAgeDays', (t) => {
+  withTmpDir((dir) => {
+    fs.writeFileSync(path.join(dir, 'old.zip'), 'x');
+    fs.writeFileSync(path.join(dir, 'new.zip'), 'x');
+    mockAgedStat(t, 'old.zip', 40);
+
+    captureLogs(() => cleanOldDownloads(dir, 30, false));
 
     assert.deepEqual(fs.readdirSync(dir), ['new.zip']);
   });
 });
 
-test('cleanOldDownloads: dry-run deletes nothing', () => {
+test('cleanOldDownloads: dry-run deletes nothing', (t) => {
   withTmpDir((dir) => {
-    const oldFile = path.join(dir, 'old.zip');
-    fs.writeFileSync(oldFile, 'x');
-    const fortyDaysAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
-    fs.utimesSync(oldFile, fortyDaysAgo, fortyDaysAgo);
+    fs.writeFileSync(path.join(dir, 'old.zip'), 'x');
+    mockAgedStat(t, 'old.zip', 40);
 
     const { logs } = captureLogs(() => cleanOldDownloads(dir, 30, true));
 
     assert.deepEqual(fs.readdirSync(dir), ['old.zip']);
+    assert.ok(logs.some((line) => line.includes('borraría')));
     assert.ok(!logs.some((line) => line.includes('Se eliminaron')));
   });
 });
