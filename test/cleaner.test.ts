@@ -56,6 +56,19 @@ test('mergeConfig: fills in defaults, keeps overrides', () => {
   assert.deepEqual(mergeConfig({ npmCache: false }), { ...DEFAULT_CONFIG, npmCache: false });
 });
 
+test('mergeConfig: coerces destructive values instead of trusting the config file', () => {
+  // 0/-1/null/"abc" harían que TODO ~/Downloads cuente como viejo y se borre
+  for (const bad of [0, -1, null, false, [], 'abc']) {
+    const config = mergeConfig({ downloadsMaxAgeDays: bad } as any);
+    assert.equal(config.downloadsMaxAgeDays, DEFAULT_CONFIG.downloadsMaxAgeDays);
+  }
+  assert.equal(mergeConfig({ downloadsMaxAgeDays: '7' } as any).downloadsMaxAgeDays, 7);
+  // el string "false" es truthy: activaría `docker system prune -a --volumes -f`
+  assert.equal(mergeConfig({ dockerPruneAll: 'false' } as any).dockerPruneAll, false);
+  assert.equal(mergeConfig({ userCaches: 'false' } as any).userCaches, false);
+  assert.equal(mergeConfig({ dockerPruneAll: true }).dockerPruneAll, true);
+});
+
 test('loadConfig: missing file falls back to defaults', () => {
   withTmpDir((dir) => {
     const config = loadConfig(path.join(dir, 'does-not-exist.json'));
@@ -121,8 +134,9 @@ test('resolveBigFilesArgs: next arg looking like a flag does not become the dir'
 test('cleanDirectoryContent: dry-run deletes nothing', () => {
   withTmpDir((dir) => {
     fs.writeFileSync(path.join(dir, 'file.txt'), 'x');
-    cleanDirectoryContent(dir, true);
+    const { logs } = captureLogs(() => cleanDirectoryContent(dir, true));
     assert.deepEqual(fs.readdirSync(dir), ['file.txt']);
+    assert.ok(!logs.some((line) => line.includes('Limpiado con éxito')));
   });
 });
 
@@ -188,9 +202,10 @@ test('cleanOldDownloads: dry-run deletes nothing', () => {
     const fortyDaysAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
     fs.utimesSync(oldFile, fortyDaysAgo, fortyDaysAgo);
 
-    cleanOldDownloads(dir, 30, true);
+    const { logs } = captureLogs(() => cleanOldDownloads(dir, 30, true));
 
     assert.deepEqual(fs.readdirSync(dir), ['old.zip']);
+    assert.ok(!logs.some((line) => line.includes('Se eliminaron')));
   });
 });
 
@@ -238,6 +253,45 @@ test(
 
       assert.ok(logs.some((line) => line.includes('big.bin')));
       assert.ok(!logs.some((line) => line.includes('small.bin')));
+    });
+  }
+);
+
+test(
+  'findLargeFiles: the scan dir is never shelled out, and a failed scan is not reported as "nothing found"',
+  { skip: process.platform !== 'darwin' },
+  () => {
+    withTmpDir((dir) => {
+      const canary = path.join(dir, 'canary.txt');
+      const previousExitCode = process.exitCode;
+      try {
+        const { result, warnings } = captureWarnings(() =>
+          captureLogs(() => findLargeFiles(`${dir}/$(touch ${canary})`, 100, 5))
+        );
+        assert.equal(fs.existsSync(canary), false, 'el payload no debe ejecutarse nunca');
+        assert.ok(warnings.some((w) => w.includes('No existe el directorio')));
+        assert.ok(!result.logs.some((line) => line.includes('No se encontraron')));
+        assert.equal(process.exitCode, 1);
+      } finally {
+        process.exitCode = previousExitCode;
+      }
+    });
+  }
+);
+
+test(
+  'findLargeFiles: does not descend into node_modules',
+  { skip: process.platform !== 'darwin' },
+  () => {
+    withTmpDir((dir) => {
+      fs.mkdirSync(path.join(dir, 'node_modules'));
+      fs.writeFileSync(path.join(dir, 'node_modules', 'vendored.bin'), Buffer.alloc(2 * 1024 * 1024));
+      fs.writeFileSync(path.join(dir, 'mine.bin'), Buffer.alloc(2 * 1024 * 1024));
+
+      const { logs } = captureLogs(() => findLargeFiles(dir, 1, 10));
+
+      assert.ok(logs.some((line) => line.includes('mine.bin')));
+      assert.ok(!logs.some((line) => line.includes('vendored.bin')));
     });
   }
 );

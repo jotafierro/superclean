@@ -6,6 +6,33 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- `--big-files [path]` no longer goes through a shell. The path was interpolated into a
+  `find … | sort | head` command string, so a directory name containing `$(…)`, backticks, or a
+  quote could execute arbitrary commands — silently, while reporting "no files found". It now uses
+  `execFileSync` with an argv array, so the path is always treated as a path.
+- Config values from `~/.superclean.json` are validated instead of trusted. `downloadsMaxAgeDays`
+  of `0`, `-1`, or `null` made every file in `~/Downloads` count as old and be deleted
+  permanently; the string `"false"` is truthy in JavaScript, so writing `{"dockerPruneAll": "false"}`
+  to *disable* the flag enabled `docker system prune -a --volumes -f` instead.
+
+### Fixed
+
+- `--dry-run` no longer reports deletions it did not perform ("Se eliminaron N archivos",
+  "Limpiado con éxito"). Nothing was ever deleted; only the wording was wrong.
+- The Full Disk Access hint now also fires on `ENOTEMPTY`. A recursive `rmSync` reports the
+  ancestor's `ENOTEMPTY` rather than the blocked child's `EPERM`, so the hint never appeared for
+  the protected-cache case it exists for.
+- `--big-files` reports a real error (and exits non-zero) instead of printing "no files found" when
+  the scan fails — a nonexistent path or a fractional `--min-size` previously looked like an empty
+  result.
+
+### Changed
+
+- `--big-files` prunes `node_modules` and `.git` instead of walking and discarding them, and stats
+  matches in-process instead of spawning `stat` per file. Measured ~11x faster on a 180k-inode tree.
+
 ## [1.0.1] - 2026-08-01
 
 ### Changed

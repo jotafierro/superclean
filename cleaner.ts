@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as fs from 'fs';
 import * as path from 'path';
-import { execSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import * as readline from 'readline/promises';
 
 // Rutas clave en macOS (el símbolo ~ se expande a la carpeta home del usuario)
@@ -49,7 +49,17 @@ export const DEFAULT_CONFIG: Config = {
 };
 
 export function mergeConfig(raw: Partial<Config> = {}): Config {
-  return { ...DEFAULT_CONFIG, ...raw };
+  const merged: Config = { ...DEFAULT_CONFIG, ...raw };
+  // Un ~/.superclean.json escrito a mano puede traer cualquier tipo, y dos casos son destructivos:
+  // downloadsMaxAgeDays 0/-1/null hace que TODO ~/Downloads cuente como viejo, y el string
+  // "false" es truthy, así que quien intenta desactivar dockerPruneAll terminaría activándolo.
+  for (const key of Object.keys(DEFAULT_CONFIG) as (keyof Config)[]) {
+    if (typeof DEFAULT_CONFIG[key] === 'boolean') (merged as any)[key] = merged[key] === true;
+  }
+  const days = Number(merged.downloadsMaxAgeDays);
+  merged.downloadsMaxAgeDays =
+    Number.isFinite(days) && days >= 1 ? days : DEFAULT_CONFIG.downloadsMaxAgeDays;
+  return merged;
 }
 
 export function loadConfig(configPath: string): Config {
@@ -92,28 +102,67 @@ export function resolveBigFilesArgs(
  * Solo lista, no borra: la decisión de qué archivo grande ya no se necesita es del usuario.
  */
 export function findLargeFiles(scanDir: string, minSizeMB: number, limit: number): void {
-  console.log(`🔍 Buscando archivos de más de ${minSizeMB}MB en ${scanDir}...\n`);
+  if (!fs.existsSync(scanDir)) {
+    console.warn(`⚠️ No existe el directorio ${scanDir}`);
+    process.exitCode = 1;
+    return;
+  }
+  // find sale con 1 ante `-size +1.5M`, y `+0M` haría match con todos los archivos
+  const sizeMB = Math.max(1, Math.floor(minSizeMB));
+  console.log(`🔍 Buscando archivos de más de ${sizeMB}MB en ${scanDir}...\n`);
+
+  // Sin shell: scanDir es un elemento de argv, así que `$(...)`, backticks y comillas son inertes.
+  // -prune no desciende a node_modules/.git (7x más rápido que descartarlos con -not -path).
+  const args = [
+    scanDir,
+    '(', '-name', 'node_modules', '-o', '-name', '.git', ')', '-prune',
+    '-o', '-type', 'f', '-size', `+${sizeMB}M`, '-print0',
+  ];
+
+  let out: string;
   try {
-    const cmd = `find "${scanDir}" -type f -size +${minSizeMB}M -not -path '*/node_modules/*' -not -path '*/.git/*' -exec stat -f "%z|%N" {} \\; 2>/dev/null | sort -t'|' -k1 -rn | head -n ${limit}`;
-    const output = execSync(cmd, { maxBuffer: 1024 * 1024 * 10 }).toString().trim();
-    if (!output) {
-      console.log('No se encontraron archivos por encima del umbral.');
+    out = execFileSync('/usr/bin/find', args, {
+      maxBuffer: 1024 * 1024 * 100,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).toString();
+  } catch (error: any) {
+    // find sale con 1 por cada carpeta que no pudo leer, pero ya imprimió lo que sí encontró:
+    // sin stdout es un fallo real (ruta inválida), con stdout es un resultado parcial válido.
+    if (error.stdout == null || error.stdout.length === 0) {
+      const detail = error.stderr ? error.stderr.toString().trim() : '';
+      console.warn(`⚠️ Error buscando archivos grandes: ${detail || error.message}`);
+      process.exitCode = 1;
       return;
     }
-    for (const line of output.split('\n')) {
-      const [sizeStr, ...pathParts] = line.split('|');
-      const sizeMB = (Number(sizeStr) / (1024 * 1024)).toFixed(1);
-      console.log(`  ${sizeMB.padStart(8)} MB  ${pathParts.join('|')}`);
-    }
-    console.log('\nRevisa la lista y borra manualmente lo que ya no necesites (este modo no borra nada).');
-  } catch (error: any) {
-    console.warn(`⚠️ Error buscando archivos grandes: ${error.message}`);
+    out = error.stdout.toString();
   }
+
+  // -print0 + split('\0'): un nombre de archivo con \n o | no rompe el parseo
+  const rows: { size: number; file: string }[] = [];
+  for (const file of out.split('\0')) {
+    if (!file) continue;
+    try {
+      rows.push({ size: fs.statSync(file).size, file });
+    } catch {
+      // desapareció mientras escaneábamos
+    }
+  }
+  if (rows.length === 0) {
+    console.log('No se encontraron archivos por encima del umbral.');
+    return;
+  }
+  rows.sort((a, b) => b.size - a.size);
+  for (const { size, file } of rows.slice(0, limit)) {
+    console.log(`  ${(size / (1024 * 1024)).toFixed(1).padStart(8)} MB  ${file}`);
+  }
+  console.log('\nRevisa la lista y borra manualmente lo que ya no necesites (este modo no borra nada).');
 }
 
 // macOS bloquea acceso a ciertas carpetas (Caches/CloudKit, .Trash) sin Full Disk Access para la terminal
+// ENOTEMPTY entra aquí porque rmSync recursivo se come el EPERM del hijo y reporta
+// ENOTEMPTY en el ancestro: sin esto el hint no aparece justo en el caso Caches/CloudKit.
 function permissionHint(error: any): string {
-  return error.code === 'EPERM' || error.code === 'EACCES'
+  return error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'ENOTEMPTY'
     ? ' (macOS requiere Acceso Total al Disco: System Settings → Privacy & Security → Full Disk Access, agrega tu terminal)'
     : '';
 }
@@ -140,6 +189,7 @@ export function cleanDirectoryContent(dirPath: string, dryRun: boolean): void {
         console.warn(`⚠️ No se pudo borrar ${curPath}: ${error.message}${permissionHint(error)}`);
       }
     }
+    if (dryRun) return; // ya se listó entrada por entrada; no hay nada "limpiado con éxito"
     console.log(
       failures > 0
         ? `✅ Limpiado con éxito: ${dirPath} (${failures} elemento(s) sin permiso para borrar)`
@@ -178,7 +228,11 @@ export function cleanOldDownloads(downloadsPath: string, maxAgeDays: number, dry
         console.warn(`⚠️ No se pudo procesar ${filePath}: ${error.message}${permissionHint(error)}`);
       }
     }
-    console.log(`🧹 Descargas: Se eliminaron ${deletedCount} archivos/carpetas con más de ${maxAgeDays} días de antigüedad.`);
+    console.log(
+      dryRun
+        ? `🧹 Descargas: se borrarían ${deletedCount} archivos/carpetas con más de ${maxAgeDays} días de antigüedad.`
+        : `🧹 Descargas: Se eliminaron ${deletedCount} archivos/carpetas con más de ${maxAgeDays} días de antigüedad.`
+    );
   } catch (error: any) {
     console.warn(`⚠️ Error al limpiar descargas: ${error.message}${permissionHint(error)}`);
   }
